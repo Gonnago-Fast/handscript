@@ -307,7 +307,8 @@ class SetupWizard(QDialog):
             "Several samples per character make the result look natural, because "
             "HandScript mixes them as you type.</p>"
             "<p>Use a mouse, touchpad, touchscreen or (best) a pen tablet. "
-            "You can redo any character later from the <b>Handwriting</b> menu.</p>")
+            "You can redo any character later from the <b>Handwriting</b> menu.</p>"
+            "<p>Can't write on your computer? Use <b>Write on paper and import a photo instead</b> below.</p>")
         hello.setWordWrap(True)
         ol.addWidget(hello)
         form = QFormLayout()
@@ -338,6 +339,10 @@ class SetupWizard(QDialog):
         self.samples_spin.valueChanged.connect(self._update_count)
         ol.addStretch(1)
         row = QHBoxLayout()
+        photo = QPushButton("Write on paper and import a photo instead…")
+        photo.setToolTip("Print a template, fill it in by hand and import a photo or scan of it")
+        photo.clicked.connect(self._photo)
+        row.addWidget(photo)
         row.addStretch(1)
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)
@@ -358,6 +363,15 @@ class SetupWizard(QDialog):
         if chars:  # retrain mode: go straight to capture
             self.stack.setCurrentIndex(1)
             self.capture.start(self.profile, chars)
+
+    def _photo(self):
+        from .photo_ui import PhotoImportDialog
+        dlg = PhotoImportDialog(self, None)
+        dlg.new_name.setText(self.name_edit.text().strip() or "My handwriting")
+        dlg.lang.setCurrentText(self.lang_combo.currentText())
+        if dlg.exec() and dlg.result_profile:
+            self.profile = dlg.result_profile
+            self.accept()
 
     def _chars(self):
         groups = [k for k, cb in self.group_checks.items() if cb.isChecked()]

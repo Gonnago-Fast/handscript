@@ -54,12 +54,32 @@ a bit too high or low during setup, and puts every line of text on a line of the
 Choose between lined paper, ruled presets (DIN Lineatur 27 8 mm, US college or wide ruled), 5 mm grid
 or blank paper. **Fit letter size to the lines** sizes your writing to the ruling.
 
+**Can't write on your computer?** In the first-start window click *Write on paper and import a photo
+instead*, or later use *Handwriting → Import from a photo of my handwriting*. Save the template PDF,
+print it at 100%, and write each character in its box with a dark pen. Then photograph or scan the pages
+(flat, whole page visible) and import the pictures. You can import several pages at once, in any order.
+
 Characters you haven't written yet are shown in a fallback font. The status bar lists them, and
 **Write missing characters…** lets you add them. *Handwriting → Redo / add characters…* redraws any
 character. You can keep several handwriting profiles and back them up or import them.
 
 Profiles are stored in `%APPDATA%\HandScript\HandScript\profiles` on Windows and in
 `~/.local/share/HandScript/HandScript/profiles` on Linux.
+
+## Obsidian plugin
+
+The `obsidian-plugin` folder (also attached to every release as `handscript-obsidian-plugin.zip`)
+adds your handwriting to Obsidian as a font called **Handwriting**:
+
+- It reads the font HandScript keeps up to date (`fonts/Handwriting.ttf` in the data folder) and
+  installs it for your user, so it appears in *Settings → Appearance → Font*. Restart Obsidian once after
+  the first install.
+- If you change your handwriting in HandScript, the font in Obsidian updates by itself within a few seconds.
+- If you have no handwriting yet, the plugin asks you to create one, and can open or download HandScript.
+- Desktop only (Windows, Linux, macOS).
+
+**Install:** unzip into `<your vault>/.obsidian/plugins/handscript-font/`, then enable
+*HandScript Handwriting Font* in *Settings → Community plugins*.
 
 ## Updates
 

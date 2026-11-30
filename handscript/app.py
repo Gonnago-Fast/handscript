@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from . import __version__, export, fontgen
 from .updater import Updater
+from . import sharedfont
 from .capture import SetupWizard
 from .profile import Profile, Settings, data_dir, list_profiles, migrate_data
 from .render import PAPERS, GlyphCache, layout_text, missing_chars, paint_page
@@ -144,6 +145,10 @@ class MainWindow(QMainWindow):
         self.cache = GlyphCache(self.profile)
         self._fill_profile_combo()
         self.refresh()
+        try:
+            sharedfont.export_shared_font(self.profile, self.settings)
+        except Exception as e:  # the editor must keep working even if the font can't be built
+            self.statusBar().showMessage(f"Couldn't update the shared Handwriting font: {e}", 8000)
 
     def _fill_profile_combo(self):
         self.profile_combo.blockSignals(True)
@@ -204,6 +209,7 @@ class MainWindow(QMainWindow):
         act("Quit", self.close, QKeySequence.Quit, fm)
 
         hm = mb.addMenu("&Handwriting")
+        act("Import from a photo of my handwriting…", self.import_photo, None, hm)
         act("Redo / add characters…", self.train_chars, None, hm)
         act("Write characters missing from this text…", self.train_missing, None, hm)
         act("Redo all characters (new setup)…", self.new_profile_same_name, None, hm)
@@ -486,6 +492,12 @@ class MainWindow(QMainWindow):
         if wiz.exec():
             self.load_profile(wiz.profile.path)
 
+    def import_photo(self):
+        from .photo_ui import PhotoImportDialog
+        dlg = PhotoImportDialog(self, self.profile, self._dir())
+        if dlg.exec() and dlg.result_profile:
+            self.load_profile(dlg.result_profile.path)
+
     def train_chars(self):
         if not self.profile:
             return
@@ -575,12 +587,51 @@ def make_icon() -> QIcon:
     return QIcon(pm)
 
 
+def cli(argv) -> int | None:
+    """Command line: HandScript --export-font [PATH] [--profile NAME]  |  --version"""
+    if "--version" in argv:
+        print(__version__)
+        return 0
+    if "--export-font" not in argv:
+        return None
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication(argv[:1])
+    app.setApplicationName(APP_NAME)
+    app.setOrganizationName(APP_NAME)
+    i = argv.index("--export-font")
+    out = argv[i + 1] if i + 1 < len(argv) and not argv[i + 1].startswith("--") else None
+    st = Settings.load()
+    path = st.profile_path
+    if "--profile" in argv:
+        want = argv[argv.index("--profile") + 1]
+        path = next((p for p in list_profiles() if Profile.load(p).name == want or p == want), "")
+    if not path or not os.path.exists(path):
+        profiles = list_profiles()
+        path = profiles[0] if profiles else ""
+    if not path:
+        print("No handwriting profile yet. Start HandScript to create one.", file=sys.stderr)
+        return 2
+    prof = Profile.load(path)
+    if out:
+        fontgen.build_font(prof, out, st.pen_width, st.letter_spacing, st.word_spacing,
+                           family=sharedfont.FAMILY)
+    else:
+        out = sharedfont.export_shared_font(prof, st, force=True)
+    sharedfont.write_app_location()
+    print(out)
+    return 0 if out else 1
+
+
 def main():
+    code = cli(sys.argv)
+    if code is not None:
+        return code
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setOrganizationName(APP_NAME)
     app.setWindowIcon(make_icon())
     w = MainWindow()
+    sharedfont.write_app_location()
     if not w.ensure_profile():
         return 0
     w.show()

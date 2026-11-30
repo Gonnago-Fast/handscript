@@ -7,7 +7,7 @@ python3 -m venv .venv
 pip install --upgrade pip
 pip install -r requirements.txt pyinstaller
 pyinstaller --noconfirm --clean --windowed --name HandScript \
-  --collect-data docx --hidden-import PySide6.QtSvg --hidden-import PySide6.QtNetwork run.py
+  --collect-data docx --hidden-import PySide6.QtSvg --hidden-import PySide6.QtNetwork --collect-submodules cv2 run.py
 APP="$(pwd)/dist/HandScript/HandScript"
 mkdir -p ~/.local/share/applications
 cat > ~/.local/share/applications/handscript.desktop <<DESK

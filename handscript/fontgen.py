@@ -65,12 +65,15 @@ def glyph_outline(strokes, width: float) -> QPainterPath:
     return out.simplified()  # union of all overlapping pieces
 
 
-def build_font(profile: Profile, path: str, pen_width=0.085, letter_spacing=0.08, word_spacing=0.42):
+def build_font(profile: Profile, path: str, pen_width=0.085, letter_spacing=0.08, word_spacing=0.42,
+               family: str | None = None, align: bool = True):
     from fontTools.fontBuilder import FontBuilder
     from fontTools.pens.ttGlyphPen import TTGlyphPen
     from fontTools.pens.recordingPen import RecordingPen  # noqa: F401  (ensures pens available)
     from fontTools.ttLib.tables._g_l_y_f import Glyph
 
+    from .render import GlyphCache
+    cache = GlyphCache(profile)
     chars = sorted(c for c in profile.glyphs if len(c) == 1 and profile.glyphs[c])
     order = [".notdef", "space"]
     cmap = {32: "space", 0xA0: "space"}
@@ -80,6 +83,9 @@ def build_font(profile: Profile, path: str, pen_width=0.085, letter_spacing=0.08
     for i, ch in enumerate(chars):
         name = f"uni{ord(ch):04X}"
         sample = profile.glyphs[ch][0]
+        if align:  # sit on the baseline, like in the app
+            dy = cache.baseline_shift(ch, 0)
+            sample = [[[p[0], p[1] + dy] + list(p[2:]) for p in st] for st in sample]
         outline = glyph_outline(sample, pen_width)
         polys = [[(p.x(), p.y()) for p in poly] for poly in outline.toSubpathPolygons()]
         polys = [p[:-1] if len(p) > 1 and p[0] == p[-1] else p for p in polys]
@@ -118,7 +124,7 @@ def build_font(profile: Profile, path: str, pen_width=0.085, letter_spacing=0.08
         adv = round((br.width() + 2 * lsb_pad + letter_spacing) * K)
         metrics[name] = (max(adv, 50), round(lsb_pad * K))
 
-    family = "HandScript " + (re.sub(r"[^A-Za-z0-9 ]+", "", profile.name).strip() or "Handwriting")
+    family = family or ("HandScript " + (re.sub(r"[^A-Za-z0-9 ]+", "", profile.name).strip() or "Handwriting"))
     ps = re.sub(r"[^A-Za-z0-9]", "", family) + "-Regular"
     fb = FontBuilder(UPEM, isTTF=True)
     fb.setupGlyphOrder(order)

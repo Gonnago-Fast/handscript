@@ -1,0 +1,4 @@
+.handscript-modal p { margin: 0.4em 0 0.8em; line-height: 1.5; }
+.handscript-modal .handscript-buttons { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 1em; }
+.handscript-sample { font-family: "Handwriting", var(--font-text); font-size: 1.6em; padding: 0.3em 0; }
+.handscript-status { color: var(--text-muted); white-space: pre-line; }

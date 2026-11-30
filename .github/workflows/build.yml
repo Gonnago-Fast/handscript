@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -r requirements.txt pyinstaller
-      - run: pyinstaller --noconfirm --windowed --name HandScript --collect-data docx --hidden-import PySide6.QtSvg --hidden-import PySide6.QtNetwork run.py
+      - run: pyinstaller --noconfirm --windowed --name HandScript --collect-data docx --hidden-import PySide6.QtSvg --hidden-import PySide6.QtNetwork --collect-submodules cv2 run.py
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -39,6 +39,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check that the tag matches the app and plugin version
+        run: |
+          pv=$(python3 -c "import json;print(json.load(open('obsidian-plugin/manifest.json'))['version'])")
+          [ "v$pv" = "${GITHUB_REF_NAME}" ] || { echo "Plugin version $pv != tag"; exit 1; }
       - name: Check that the tag matches the app version
         run: |
           v=$(python3 -c "import re;print(re.search(r'\"(.+)\"', open('handscript/__init__.py').read().split('__version__')[1]).group(1))")
@@ -47,6 +51,10 @@ jobs:
         run: awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## "v {f=1; next} /^## / {f=0} f' CHANGELOG.md > notes.md
       - uses: actions/download-artifact@v4
         with: { path: assets, merge-multiple: true }
+      - name: Obsidian plugin files
+        run: |
+          cp obsidian-plugin/main.js obsidian-plugin/manifest.json obsidian-plugin/styles.css assets/
+          (cd obsidian-plugin && zip -q ../assets/handscript-obsidian-plugin.zip main.js manifest.json styles.css)
       - uses: softprops/action-gh-release@v2
         with:
           files: assets/*

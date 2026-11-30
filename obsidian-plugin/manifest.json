@@ -1,0 +1,10 @@
+{
+  "id": "handscript-font",
+  "name": "HandScript Handwriting Font",
+  "version": "1.2.0",
+  "minAppVersion": "1.4.0",
+  "description": "Adds your own handwriting from the HandScript app as a \"Handwriting\" font to Obsidian's font selection.",
+  "author": "Jakob Orazem",
+  "authorUrl": "https://github.com/Gonnago-Fast/handscript",
+  "isDesktopOnly": true
+}

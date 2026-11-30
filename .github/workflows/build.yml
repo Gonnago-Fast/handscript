@@ -1,0 +1,19 @@
+# Push this folder to GitHub and the Actions tab builds ready-to-run Windows and Linux apps.
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt pyinstaller
+      - run: pyinstaller --noconfirm --windowed --name HandScript --collect-data docx --hidden-import PySide6.QtSvg run.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HandScript-${{ runner.os }}
+          path: dist/HandScript

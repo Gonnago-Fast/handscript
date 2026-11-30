@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+- Fixed: updating on Windows got stuck (the update script waited forever). Updates now run through a hidden PowerShell script that waits for HandScript to close, copies the new version and restarts it. If something goes wrong, it shows a message (log: %TEMP%\handscript-update.log).
+- The update window no longer shows Markdown symbols in "What's new".
+
 ## 1.2.0
 - **Handwriting from a photo:** if you can't write on your computer, print a template (Handwriting → Import from a photo of my handwriting, or the button in the first-start window), fill it in with a pen, then photograph or scan it. HandScript finds the page, straightens it, and turns your ink into pen strokes.
 - **Obsidian plugin** (`handscript-obsidian-plugin.zip`): adds your handwriting as a "Handwriting" font to Obsidian's font selection and keeps it up to date. Desktop only.

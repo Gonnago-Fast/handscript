@@ -106,7 +106,7 @@ class Updater(QObject):
 
     def _offer(self, rel: dict):
         tag = rel.get("tag_name", "")
-        notes = (rel.get("body") or "").strip()
+        notes = (rel.get("body") or "").strip().replace("**", "").replace("`", "")
         if len(notes) > 1200:
             notes = notes[:1200] + " …"
         box = QMessageBox(self.window)
@@ -212,26 +212,44 @@ class Updater(QObject):
         exe_name = os.path.basename(sys.executable)
         pid = os.getpid()
         if sys.platform == "win32":
-            script = os.path.join(tempfile.gettempdir(), f"handscript-update-{pid}.bat")
-            with open(script, "w", encoding="utf-8") as f:
-                f.write(f"""@echo off
-chcp 65001 >nul
-:wait
-tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul
-if not errorlevel 1 ( timeout /t 1 /nobreak >nul & goto wait )
-if exist "{dest}\\{exe_name}" if exist "{dest}\\_internal" rmdir /s /q "{dest}\\_internal"
-robocopy "{new_dir}" "{dest}" /E /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >nul
-if %errorlevel% GEQ 8 (
-  echo The update could not be copied. Please download it manually from {RELEASES_PAGE}
-  pause
-  exit /b 1
-)
-start "" "{dest}\\{exe_name}"
-rmdir /s /q "{self.tmp}"
-(goto) 2>nul & del "%~f0"
-""")
-            flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-            subprocess.Popen(["cmd", "/c", script], creationflags=flags, close_fds=True)
+            # PowerShell instead of a .bat: Wait-Process waits for this exact process (the old
+            # tasklist|find check hung when started without a console) and handles any path.
+            script = os.path.join(tempfile.gettempdir(), f"handscript-update-{pid}.ps1")
+            log = os.path.join(tempfile.gettempdir(), "handscript-update.log")
+            def q(x):
+                return "'" + x.replace("'", "''") + "'"
+            body = f"""$ErrorActionPreference = 'Stop'
+$dest = {q(dest)}; $new = {q(new_dir)}; $tmp = {q(self.tmp)}; $exe = Join-Path $dest {q(exe_name)}
+Start-Transcript -Path {q(log)} -Force | Out-Null
+try {{
+  Wait-Process -Id {pid} -Timeout 120 -ErrorAction SilentlyContinue
+  Start-Sleep -Milliseconds 500
+  $ok = $false
+  for ($i = 0; $i -lt 20 -and -not $ok; $i++) {{
+    try {{
+      if ((Test-Path $exe) -and (Test-Path (Join-Path $dest '_internal'))) {{
+        Remove-Item -Recurse -Force (Join-Path $dest '_internal')
+      }}
+      Copy-Item -Path (Join-Path $new '*') -Destination $dest -Recurse -Force
+      $ok = $true
+    }} catch {{ Start-Sleep -Seconds 1 }}
+  }}
+  if (-not $ok) {{ throw 'Could not copy the new files' }}
+  Start-Process -FilePath $exe
+  Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+}} catch {{
+  Add-Type -AssemblyName PresentationFramework
+  [System.Windows.MessageBox]::Show("The HandScript update failed: $_`nPlease download it from {RELEASES_PAGE}", 'HandScript') | Out-Null
+}}
+Stop-Transcript | Out-Null
+Remove-Item -Force $MyInvocation.MyCommand.Path -ErrorAction SilentlyContinue
+"""
+            with open(script, "w", encoding="utf-8-sig") as f:   # BOM: PowerShell 5 reads it as UTF-8
+                f.write(body)
+            CREATE_NO_WINDOW = 0x08000000
+            subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                              "-WindowStyle", "Hidden", "-File", script],
+                             creationflags=CREATE_NO_WINDOW | 0x00000200, close_fds=True)
         else:
             script = os.path.join(self.tmp, "update.sh")
             with open(script, "w", encoding="utf-8") as f:

@@ -49,9 +49,37 @@ and you can download them from the Actions tab.
    - **Font (.ttf)**: install it and type in your handwriting in Word, LibreOffice and other
      programs. A font holds one shape per letter, so it uses your first sample.
 
+**Align to lines** (on by default) puts every letter exactly on the baseline, even if you wrote it
+a bit too high or low during setup, and puts every line of text on a line of the paper.
+Choose between lined paper, ruled presets (DIN Lineatur 27 8 mm, US college or wide ruled), 5 mm grid
+or blank paper. **Fit letter size to the lines** sizes your writing to the ruling.
+
 Characters you haven't written yet are shown in a fallback font. The status bar lists them, and
 **Write missing characters…** lets you add them. *Handwriting → Redo / add characters…* redraws any
 character. You can keep several handwriting profiles and back them up or import them.
 
 Profiles are stored in `%APPDATA%\HandScript\HandScript\profiles` on Windows and in
 `~/.local/share/HandScript/HandScript/profiles` on Linux.
+
+## Updates
+
+At startup HandScript checks GitHub for a newer release and offers to install it. You can also use
+*Help → Check for updates*, or turn the startup check off there.
+
+- **Built app:** the update is downloaded, HandScript closes, replaces its program files and starts again.
+- **Running from source in a git clone:** the update runs `git pull` and reinstalls the dependencies.
+- **Otherwise:** the download page opens.
+
+**Your handwriting and settings are never lost.** They live in the data folder above, not in the
+program folder, so updates don't touch them. Before every update, and the first time a new version
+starts, HandScript also zips the data folder into `backups/` and keeps the last 10 backups. New versions
+upgrade older data automatically. Settings they don't know yet are kept as they are.
+
+*Coming from 1.0:* version 1.0 can't update itself yet, so install 1.1 once by hand (download it from
+the Releases page, or `git pull` in your clone). Your handwriting is picked up automatically because it is
+stored in the same data folder. Every update after that is automatic.
+
+### Publishing a new version (for the maintainer)
+1. Raise `__version__` in `handscript/__init__.py` and add a section to `CHANGELOG.md`.
+2. Commit, then `git tag v1.2.0 && git push --tags`.
+3. GitHub Actions builds both apps and publishes the release. Running copies see it at their next start.

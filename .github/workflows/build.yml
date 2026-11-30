@@ -1,6 +1,14 @@
-# Push this folder to GitHub and the Actions tab builds ready-to-run Windows and Linux apps.
+# Every push builds the Windows and Linux apps (download them from the Actions tab).
+# Pushing a tag like v1.2.0 also publishes a GitHub Release; HandScript checks the
+# latest release at startup and offers to update itself.
 name: build
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     strategy:
@@ -12,8 +20,34 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -r requirements.txt pyinstaller
-      - run: pyinstaller --noconfirm --windowed --name HandScript --collect-data docx --hidden-import PySide6.QtSvg run.py
+      - run: pyinstaller --noconfirm --windowed --name HandScript --collect-data docx --hidden-import PySide6.QtSvg --hidden-import PySide6.QtNetwork run.py
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path dist/HandScript -DestinationPath HandScript-Windows.zip
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: tar -czf HandScript-Linux.tar.gz -C dist HandScript
       - uses: actions/upload-artifact@v4
         with:
           name: HandScript-${{ runner.os }}
-          path: dist/HandScript
+          path: HandScript-*.*
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the tag matches the app version
+        run: |
+          v=$(python3 -c "import re;print(re.search(r'\"(.+)\"', open('handscript/__init__.py').read().split('__version__')[1]).group(1))")
+          [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "Tag ${GITHUB_REF_NAME} != app version $v"; exit 1; }
+      - name: Release notes from CHANGELOG.md
+        run: awk -v v="${GITHUB_REF_NAME#v}" '$0 ~ "^## "v {f=1; next} /^## / {f=0} f' CHANGELOG.md > notes.md
+      - uses: actions/download-artifact@v4
+        with: { path: assets, merge-multiple: true }
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: assets/*
+          body_path: notes.md

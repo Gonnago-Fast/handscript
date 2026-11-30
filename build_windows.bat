@@ -6,7 +6,7 @@ call .venv\Scripts\activate.bat
 python -m pip install --upgrade pip
 pip install -r requirements.txt pyinstaller || goto :err
 pyinstaller --noconfirm --clean --windowed --name HandScript ^
-  --collect-data docx --hidden-import PySide6.QtSvg run.py || goto :err
+  --collect-data docx --hidden-import PySide6.QtSvg --hidden-import PySide6.QtNetwork run.py || goto :err
 echo.
 echo Done! Start dist\HandScript\HandScript.exe
 pause

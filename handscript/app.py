@@ -13,10 +13,11 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QToolButton, QMenu,
 )
 
-from . import export, fontgen
+from . import __version__, export, fontgen
+from .updater import Updater
 from .capture import SetupWizard
-from .profile import Profile, Settings, data_dir, list_profiles
-from .render import GlyphCache, layout_text, missing_chars, paint_page
+from .profile import Profile, Settings, data_dir, list_profiles, migrate_data
+from .render import PAPERS, GlyphCache, layout_text, missing_chars, paint_page
 
 APP_NAME = "HandScript"
 
@@ -70,11 +71,13 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.settings = Settings.load()
+        migrate_data(self.settings, __version__)
+        self.updater = Updater(self, self.settings)
         self.profile: Profile | None = None
         self.cache: GlyphCache | None = None
         self.lay = None
         self.current_file = ""
-        self.setWindowTitle(APP_NAME)
+        self.setWindowTitle(f"{APP_NAME} {__version__}")
         self.setWindowIcon(make_icon())
         self.resize(1280, 820)
 
@@ -223,6 +226,13 @@ class MainWindow(QMainWindow):
         vm = mb.addMenu("&View")
         self.view_menu = vm
         helpm = mb.addMenu("&Help")
+        act("Check for updates…", lambda: self.updater.check(silent=False), None, helpm)
+        auto = QAction("Check for updates at startup", self, checkable=True)
+        auto.setChecked(self.settings.check_updates)
+        auto.toggled.connect(lambda v: self._set("check_updates", v))
+        helpm.addAction(auto)
+        act("Open data folder (handwriting, settings, backups)", self.open_data_dir, None, helpm)
+        helpm.addSeparator()
         act("About HandScript", self.about, None, helpm)
 
     def _build_settings_dock(self):
@@ -242,8 +252,10 @@ class MainWindow(QMainWindow):
             sp.valueChanged.connect(lambda v: self._set(attr, v))
             return sp
 
-        form.addRow("Letter size:", dspin("size_pt", 5, 60, 0.5, 1, " pt"))
-        form.addRow("Line spacing:", dspin("line_spacing", 1.2, 5, 0.1, 2, " ×"))
+        self.size_spin = dspin("size_pt", 5, 60, 0.5, 1, " pt")
+        form.addRow("Letter size:", self.size_spin)
+        self.spacing_spin = dspin("line_spacing", 1.2, 5, 0.1, 2, " ×")
+        form.addRow("Line spacing:", self.spacing_spin)
         form.addRow("Letter spacing:", dspin("letter_spacing", -0.2, 0.6, 0.01))
         form.addRow("Word spacing:", dspin("word_spacing", 0.1, 1.5, 0.02))
         form.addRow("Pen thickness:", dspin("pen_width", 0.02, 0.3, 0.005, 3))
@@ -261,11 +273,22 @@ class MainWindow(QMainWindow):
         form.addRow("Ink colour:", self.ink_btn)
 
         paper = QComboBox()
-        for label, key in (("Lined paper", "lined"), ("Blank", "blank"), ("Grid (5 mm)", "grid")):
+        for key, label, _ in PAPERS:
             paper.addItem(label, key)
         paper.setCurrentIndex(max(0, paper.findData(st.paper)))
-        paper.currentIndexChanged.connect(lambda i: self._set("paper", paper.itemData(i)))
+        paper.currentIndexChanged.connect(lambda i: (self._set("paper", paper.itemData(i)),
+                                                     self._update_spacing_state()))
         form.addRow("Paper:", paper)
+
+        al = QCheckBox("Align handwriting to the lines")
+        al.setToolTip("Puts every letter exactly on the baseline and every line of text "
+                      "on a line of the paper (also on grid and ruled paper).")
+        al.setChecked(st.align_to_lines)
+        al.toggled.connect(lambda v: (self._set("align_to_lines", v), self._update_spacing_state()))
+        form.addRow("", al)
+        self.fit_btn = QPushButton("Fit letter size to the lines")
+        self.fit_btn.clicked.connect(self.fit_size)
+        form.addRow("", self.fit_btn)
 
         size = QComboBox()
         size.addItems(["A4", "Letter"])
@@ -283,6 +306,7 @@ class MainWindow(QMainWindow):
         form.addRow("", self.paper_export)
 
         dock.setWidget(w)
+        self._update_spacing_state()
         self.addDockWidget(Qt.LeftDockWidgetArea, dock)
         self.view_menu.addAction(dock.toggleViewAction())
 
@@ -291,6 +315,30 @@ class MainWindow(QMainWindow):
         setattr(self.settings, attr, value)
         self.settings.save()
         self.timer.start()
+
+    def _update_spacing_state(self):
+        fixed = {k: v for k, _, v in PAPERS}.get(self.settings.paper)
+        locked = bool(fixed) and self.settings.align_to_lines
+        self.spacing_spin.setEnabled(not locked)
+        if hasattr(self, "fit_btn"):
+            self.fit_btn.setEnabled(bool(fixed) or self.settings.paper == "grid")
+        self.spacing_spin.setToolTip("Set by the ruled paper while 'Align to lines' is on" if locked
+                                     else "Distance between lines, in capital-letter heights"
+                                     + (" (rounded to whole grid squares)" if self.settings.paper == "grid"
+                                        and self.settings.align_to_lines else ""))
+
+    def fit_size(self):
+        from .render import GRID_MM, MM
+        fixed = {k: v for k, _, v in PAPERS}.get(self.settings.paper)
+        if fixed:
+            self.size_spin.setValue(round(fixed * MM * 0.52 * 2) / 2)
+        elif self.settings.paper == "grid":   # one line every two squares
+            self.size_spin.setValue(round(2 * GRID_MM * MM / self.settings.line_spacing * 2) / 2)
+
+    def open_data_dir(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        QDesktopServices.openUrl(QUrl.fromLocalFile(data_dir()))
 
     def _update_ink_btn(self):
         pm = QPixmap(40, 14)
@@ -504,7 +552,8 @@ class MainWindow(QMainWindow):
 
     def about(self):
         QMessageBox.about(self, "About HandScript",
-                          "<h3>HandScript 1.0</h3><p>Type in your own handwriting.</p>"
+                          f"<h3>HandScript {__version__}</h3>"
+                          "<p>Type in your own handwriting.</p>"
                           f"<p>Your handwriting profiles are stored in:<br><code>{data_dir()}</code></p>")
 
 
@@ -535,4 +584,6 @@ def main():
     if not w.ensure_profile():
         return 0
     w.show()
+    if w.settings.check_updates:
+        QTimer.singleShot(1500, lambda: w.updater.check(silent=True))
     return app.exec()

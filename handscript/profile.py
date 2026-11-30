@@ -54,19 +54,22 @@ class Profile:
         path = path or self.path
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"format": 1, **asdict(self)}, f, ensure_ascii=False)
+            json.dump({**getattr(self, "_extra", {}), "format": 1, **asdict(self)}, f, ensure_ascii=False)
         os.replace(tmp, path)
 
     @classmethod
     def load(cls, path: str) -> "Profile":
         with open(path, encoding="utf-8") as f:
             d = json.load(f)
-        return cls(
+        p = cls(
             name=d.get("name", "My handwriting"),
             language=d.get("language", "English"),
             samples_per_char=d.get("samples_per_char", 3),
             glyphs={k: v for k, v in d.get("glyphs", {}).items() if v},
         )
+        known = {"format", "name", "language", "samples_per_char", "glyphs"}
+        p._extra = {k: v for k, v in d.items() if k not in known}  # keep fields from newer versions
+        return p
 
     def has(self, ch: str) -> bool:
         return bool(self.glyphs.get(ch))
@@ -79,6 +82,8 @@ def list_profiles() -> list[str]:
 
 @dataclass
 class Settings:
+    _extra = {}
+
     profile_path: str = ""
     size_pt: float = 13.0          # capital-letter height in points
     line_spacing: float = 2.1      # in capital-letter heights
@@ -92,25 +97,91 @@ class Settings:
     variation: float = 0.5         # 0 = perfectly regular, 1 = messy
     seed: int = 1
     use_pressure: bool = True
+    align_to_lines: bool = True    # snap handwriting onto the paper lines
     last_dir: str = ""
+    check_updates: bool = True
+    skip_version: str = ""         # release the user chose to skip
+    last_version: str = ""         # app version that last used this data
+    data_format: int = 1
 
     @property
     def path(self) -> str:
         return os.path.join(data_dir(), "settings.json")
 
     def save(self):
-        with open(self.path, "w", encoding="utf-8") as f:
-            json.dump(asdict(self), f, indent=2)
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({**self._extra, **asdict(self)}, f, indent=2)
+        os.replace(tmp, self.path)
 
     @classmethod
     def load(cls) -> "Settings":
         s = cls()
+        s._extra = {}
         try:
             with open(s.path, encoding="utf-8") as f:
                 d = json.load(f)
+            defaults = asdict(cls())
             for k, v in d.items():
-                if hasattr(s, k):
+                if k in defaults and (v is None or isinstance(v, type(defaults[k]))
+                                      or (isinstance(defaults[k], float) and isinstance(v, int))):
                     setattr(s, k, v)
+                elif k not in defaults:
+                    s._extra[k] = v   # keep settings written by a newer version
         except (OSError, ValueError):
             pass
         return s
+
+
+# --- keeping user data safe across updates -------------------------------------
+#
+# Everything the user creates (handwriting profiles, settings, the draft text) lives
+# in the per-user data folder, never next to the program. Updates only replace the
+# program files, so the data survives. On top of that:
+#   * the data folder is zipped into backups/ before every update and whenever a
+#     different app version starts for the first time (last 10 backups are kept);
+#   * migrate_data() upgrades old data formats in place, step by step;
+#   * unknown settings written by newer versions are kept, not deleted.
+
+DATA_FORMAT = 1
+_KEEP_BACKUPS = 10
+
+
+def backup_data(reason: str) -> str | None:
+    import time
+    import zipfile
+    base = data_dir()
+    bdir = os.path.join(base, "backups")
+    os.makedirs(bdir, exist_ok=True)
+    name = time.strftime("%Y%m%d-%H%M%S") + "-" + _slug(reason) + ".zip"
+    path = os.path.join(bdir, name)
+    try:
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+            for root, dirs, files in os.walk(base):
+                dirs[:] = [d for d in dirs if d != "backups"]
+                for f in files:
+                    full = os.path.join(root, f)
+                    z.write(full, os.path.relpath(full, base))
+    except OSError:
+        return None
+    old = sorted(f for f in os.listdir(bdir) if f.endswith(".zip"))
+    for f in old[:-_KEEP_BACKUPS]:
+        try:
+            os.remove(os.path.join(bdir, f))
+        except OSError:
+            pass
+    return path
+
+
+def migrate_data(settings: "Settings", app_version: str):
+    """Run once per new app version: back up, then upgrade data formats."""
+    if settings.last_version == app_version and settings.data_format >= DATA_FORMAT:
+        return
+    has_data = bool(list_profiles()) or os.path.exists(settings.path)
+    if has_data:
+        backup_data(f"before-v{app_version}")
+    # future format upgrades go here, e.g.:
+    # if settings.data_format < 2: ...; settings.data_format = 2
+    settings.data_format = max(settings.data_format, DATA_FORMAT)
+    settings.last_version = app_version
+    settings.save()

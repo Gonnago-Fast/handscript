@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.2
+- The "Handwriting" font has a normal size even if you wrote your letters small (or large) in the boxes: glyphs are scaled so small letters reach the x-height and capitals the cap height.
+- Obsidian plugin: the font now also works in Obsidian windows other than the main one (Settings, pop-out windows).
+
 ## 1.2.1
 - Fixed: updating on Windows got stuck (the update script waited forever). Updates now run through a hidden PowerShell script that waits for HandScript to close, copies the new version and restarts it. If something goes wrong, it shows a message (log: %TEMP%\handscript-update.log).
 - The update window no longer shows Markdown symbols in "What's new".

@@ -48,6 +48,24 @@ def _area(poly):
     return a / 2
 
 
+def size_factor(profile: Profile, cache) -> float:
+    """Fonts need a normal size: if someone wrote small (or big) in the boxes, scale the
+    glyphs so small letters reach the x-height and capitals the cap height."""
+    import statistics
+    ratios = []
+    for chars, target in (("acemnorsuvwxz", 0.55), ("ABCDEFHIKLMNOPRSTUVWXZ", 1.0)):
+        for ch in chars:
+            smp = (profile.glyphs.get(ch) or [None])[0]
+            if not smp:
+                continue
+            ys = [p[1] + cache.baseline_shift(ch, 0) for st in smp for p in st]
+            if ys and -min(ys) > 0.05:
+                ratios.append(-min(ys) / target)
+    if len(ratios) < 3:
+        return 1.0
+    return max(0.5, min(2.5, 1.0 / statistics.median(ratios)))
+
+
 def glyph_outline(strokes, width: float) -> QPainterPath:
     st = QPainterPathStroker()
     st.setWidth(width)
@@ -75,6 +93,7 @@ def build_font(profile: Profile, path: str, pen_width=0.085, letter_spacing=0.08
     from .render import GlyphCache
     cache = GlyphCache(profile)
     chars = sorted(c for c in profile.glyphs if len(c) == 1 and profile.glyphs[c])
+    scale = size_factor(profile, cache) if align else 1.0
     order = [".notdef", "space"]
     cmap = {32: "space", 0xA0: "space"}
     glyphs = {".notdef": Glyph(), "space": Glyph()}
@@ -83,9 +102,9 @@ def build_font(profile: Profile, path: str, pen_width=0.085, letter_spacing=0.08
     for i, ch in enumerate(chars):
         name = f"uni{ord(ch):04X}"
         sample = profile.glyphs[ch][0]
-        if align:  # sit on the baseline, like in the app
+        if align:  # sit on the baseline like in the app, at a normal font size
             dy = cache.baseline_shift(ch, 0)
-            sample = [[[p[0], p[1] + dy] + list(p[2:]) for p in st] for st in sample]
+            sample = [[[p[0] * scale, (p[1] + dy) * scale] + list(p[2:]) for p in st] for st in sample]
         outline = glyph_outline(sample, pen_width)
         polys = [[(p.x(), p.y()) for p in poly] for poly in outline.toSubpathPolygons()]
         polys = [p[:-1] if len(p) > 1 and p[0] == p[-1] else p for p in polys]

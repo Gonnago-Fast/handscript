@@ -74,6 +74,8 @@ module.exports = class HandScriptFontPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on("window-open", (win) => this.addFaceTo(win.doc)));
     this.app.workspace.onLayoutReady(() => this.refresh(true));
     this.registerInterval(window.setInterval(() => this.refresh(false), 5000));
+    // whichever Obsidian window is in front (main, pop-out, settings) gets the font as well
+    this.registerInterval(window.setInterval(() => this.ensureFaceIn(window.activeDocument), 1000));
   }
 
   onunload() {
@@ -157,11 +159,18 @@ module.exports = class HandScriptFontPlugin extends Plugin {
     this.faceSource = buf;
     const docs = new Set([document]);
     this.app.workspace.iterateAllLeaves((leaf) => { const d = leaf.view && leaf.view.containerEl && leaf.view.containerEl.doc; if (d) docs.add(d); });
-    for (const d of docs) await this.addFaceTo(d);
+    for (const d of this.fontFaces.keys()) docs.add(d);   // windows that already had the old version
+    for (const d of docs) { try { await this.addFaceTo(d); } catch (e) { this.fontFaces.delete(d); } }
+  }
+
+  /** Obsidian opens some things (e.g. Settings) in separate windows: give them the font too. */
+  ensureFaceIn(doc) {
+    if (doc && this.faceSource && !this.fontFaces.has(doc)) this.addFaceTo(doc).catch(() => this.fontFaces.delete(doc));
   }
 
   async addFaceTo(doc) {
     if (!this.faceSource || !doc || !doc.fonts) return;
+    for (const d of [...this.fontFaces.keys()]) if (!d.defaultView) this.fontFaces.delete(d);  // closed windows
     const win = doc.defaultView || window;
     const face = new win.FontFace(FAMILY, this.faceSource.slice(0));
     await face.load();
@@ -243,6 +252,7 @@ class HandScriptSettingTab extends PluginSettingTab {
   display() {
     const { containerEl } = this;
     containerEl.empty();
+    this.plugin.ensureFaceIn(containerEl.ownerDocument);   // Settings may be its own window
     const info = readJson(infoPath());
     const exists = fs.existsSync(fontPath());
     containerEl.createEl("p", {
